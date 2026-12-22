@@ -788,7 +788,7 @@ class SilktideConsentManager {
     this.hideBackdrop();
     this.toggleModal(false);
     this.showCookieIcon();
-    this.restoreFocus({ preventScroll: true });
+    this.restoreFocus({ fallback: this.icon, preventScroll: true });
 
     // Build consent states object for all consent types
     const consentStates = {};
@@ -1224,6 +1224,8 @@ class SilktideConsentManager {
     this.preferences = this.createWrapperChild(this.getModalContent(), 'stcm-modal');
     this.preferences.setAttribute('role', 'dialog');
     this.preferences.setAttribute('aria-labelledby', 'stcm-modal-title');
+    // Keeps focus inside when plain text in the window is clicked, so Escape still closes it
+    this.preferences.setAttribute('tabindex', '-1');
   }
 
   toggleModal(show) {
