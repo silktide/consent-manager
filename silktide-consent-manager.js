@@ -1169,7 +1169,7 @@ class SilktideConsentManager {
 
     const modalContent = `
       <header>
-        <h1 id="stcm-modal-title">${preferencesTitle}</h1>
+        <h2 id="stcm-modal-title">${preferencesTitle}</h2>
         ${closeModalButton}
       </header>
       ${preferencesDescription}
