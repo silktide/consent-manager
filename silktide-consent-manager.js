@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Silktide Consent Manager v2.0
+ * Silktide Consent Manager v2.1
  * https://silktide.com/consent-manager/
  * This class is typically not instantiated directly. Use the global
  * window.silktideConsentManager API below.
@@ -26,6 +26,11 @@ class SilktideConsentManager {
     this.preferences = null;
     this.icon = null;
     this.backdrop = null;
+    this.modalDialog = null;
+    this.inertElements = [];
+    this.inertObserver = null;
+    this.dialogObserver = null;
+    this.returnFocusTo = null;
     this.localStorageAvailable = this._checkLocalStorageAvailable();
     this._needsReload = false;
 
@@ -147,6 +152,9 @@ class SilktideConsentManager {
    * Clean up and remove all consent manager elements from the DOM
    */
   destroy() {
+    // Give the page back before the elements that blocked it go
+    this.releasePage();
+
     // Remove all consent manager elements from the DOM
     if (this.wrapper && this.wrapper.parentNode) {
       this.wrapper.parentNode.removeChild(this.wrapper);
@@ -459,6 +467,113 @@ class SilktideConsentManager {
     }, { once: true });
   }
 
+  // ----------------------------------------------------------------
+  // Modal State
+  // ----------------------------------------------------------------
+
+  /**
+   * Mark a dialog as modal and make the rest of the page inert while it is open.
+   * This states the focus trap in the markup, for assistive technology and testing tools.
+   * @private
+   * @param {HTMLElement} dialog - The banner or preferences element
+   */
+  blockPage(dialog) {
+    // The wizard previews the banner beside its own controls, which must stay usable
+    if (this.config.mode === 'wizard') return;
+
+    this.releasePage();
+    this.modalDialog = dialog;
+    dialog.setAttribute('aria-modal', 'true');
+
+    // Content can be added while the dialog is open, or the page may still be loading
+    this.inertObserver = new MutationObserver(() => this.updateInertElements());
+    this.updateInertElements();
+
+    // Runs when the dialog is hidden or removed by something else, such as a content blocker
+    this.dialogObserver = new ResizeObserver(() => this.updateInertElements());
+    this.dialogObserver.observe(dialog);
+  }
+
+  /**
+   * Undo blockPage(). Safe to call when nothing is blocked.
+   * @private
+   */
+  releasePage() {
+    this.inertObserver?.disconnect();
+    this.inertObserver = null;
+    this.dialogObserver?.disconnect();
+    this.dialogObserver = null;
+    this.restoreInertElements();
+
+    this.modalDialog?.removeAttribute('aria-modal');
+    this.modalDialog = null;
+  }
+
+  /**
+   * Make everything outside the wrapper inert, never the wrapper or an element containing it.
+   * Elements the page had already made inert are left alone, so they stay inert afterwards.
+   * If the dialog isn't on screen nothing is made inert, as the visitor couldn't close it.
+   * @private
+   */
+  updateInertElements() {
+    this.inertObserver.disconnect();
+    this.restoreInertElements();
+
+    if (this.modalDialog.getClientRects().length === 0) return;
+
+    let element = this.wrapper;
+    while (element !== document.body && element.parentElement) {
+      const parent = element.parentElement;
+
+      Array.from(parent.children).forEach((sibling) => {
+        if (sibling !== element && !sibling.hasAttribute('inert')) {
+          sibling.setAttribute('inert', '');
+          this.inertElements.push(sibling);
+        }
+      });
+
+      this.inertObserver.observe(parent, { childList: true });
+      element = parent;
+    }
+  }
+
+  /**
+   * Remove inert from the elements we added it to
+   * @private
+   */
+  restoreInertElements() {
+    this.inertElements.forEach((element) => element.removeAttribute('inert'));
+    this.inertElements = [];
+  }
+
+  /**
+   * Remember which page element has focus, so it can be given back
+   * @private
+   */
+  rememberFocus() {
+    const active = document.activeElement;
+    if (active && active !== document.body && !this.wrapper.contains(active)) {
+      this.returnFocusTo = active;
+    }
+  }
+
+  /**
+   * Give focus back to the page element that had it, or to the fallback if it can't take it
+   * @private
+   * @param {Object} [options]
+   * @param {HTMLElement} [options.fallback] - Element to focus instead
+   * @param {boolean} [options.preventScroll] - Don't scroll the page to the element
+   */
+  restoreFocus({ fallback, preventScroll = false } = {}) {
+    const target = this.returnFocusTo;
+    this.returnFocusTo = null;
+
+    target?.focus({ preventScroll });
+    if (!target || document.activeElement !== target) {
+      fallback?.focus();
+    }
+  }
+
   // update the checkboxes in the preferences with the values from localStorage
   updateCheckboxState(saveToStorage = false) {
     const preferencesSection = this.preferences.querySelector('#stcm-form');
@@ -673,6 +788,7 @@ class SilktideConsentManager {
     this.hideBackdrop();
     this.toggleModal(false);
     this.showCookieIcon();
+    this.restoreFocus({ fallback: this.icon, preventScroll: true });
 
     // Build consent states object for all consent types
     const consentStates = {};
@@ -927,6 +1043,8 @@ class SilktideConsentManager {
   createBanner() {
     // Create prompt element
     this.prompt = this.createWrapperChild(this.getBannerContent(), 'stcm-banner');
+    this.prompt.setAttribute('role', 'dialog');
+    this.prompt.setAttribute('aria-label', this.config.text?.prompt?.accessibleLabel || 'Cookie consent');
 
     // Add positioning class from config
     if (this.prompt && this.config.prompt?.position) {
@@ -949,6 +1067,12 @@ class SilktideConsentManager {
       }
     }, { once: true });
 
+    // Only modal with a backdrop: without one the page behind can still be used
+    this.rememberFocus();
+    if (this.backdrop) {
+      this.blockPage(this.prompt);
+    }
+
     // Trigger optional onPromptOpen callback
     if (this.prompt && typeof this.config.onPromptOpen === 'function') {
       this.config.onPromptOpen();
@@ -957,6 +1081,10 @@ class SilktideConsentManager {
 
   removeBanner() {
     if (this.prompt && this.prompt.parentNode) {
+      if (this.modalDialog === this.prompt) {
+        this.releasePage();
+      }
+
       this.prompt.parentNode.removeChild(this.prompt);
       this.prompt = null;
 
@@ -1041,7 +1169,7 @@ class SilktideConsentManager {
 
     const modalContent = `
       <header>
-        <h1>${preferencesTitle}</h1>
+        <h1 id="stcm-modal-title">${preferencesTitle}</h1>
         ${closeModalButton}
       </header>
       ${preferencesDescription}
@@ -1094,10 +1222,20 @@ class SilktideConsentManager {
   createModal() {
     // Create preferences element
     this.preferences = this.createWrapperChild(this.getModalContent(), 'stcm-modal');
+    this.preferences.setAttribute('role', 'dialog');
+    this.preferences.setAttribute('aria-labelledby', 'stcm-modal-title');
+    // Keeps focus inside when plain text in the window is clicked, so Escape still closes it
+    this.preferences.setAttribute('tabindex', '-1');
   }
 
   toggleModal(show) {
     if (!this.preferences) return;
+
+    const wasOpen = this.preferences.style.display === 'flex';
+
+    if (show && !wasOpen) {
+      this.rememberFocus();
+    }
 
     this.preferences.style.display = show ? 'flex' : 'none';
 
@@ -1106,6 +1244,7 @@ class SilktideConsentManager {
       this.hideCookieIcon();
       this.removeBanner();
       this.preventBodyScroll();
+      this.blockPage(this.preferences);
 
       // Focus the close button
       const modalCloseButton = this.preferences.querySelector('.stcm-modal-close');
@@ -1122,6 +1261,11 @@ class SilktideConsentManager {
       this.hideBackdrop();
       this.showCookieIcon();
       this.allowBodyScroll();
+
+      if (wasOpen) {
+        this.releasePage();
+        this.restoreFocus({ fallback: this.icon });
+      }
 
       // Trigger optional onPreferencesClose callback
       if (typeof this.config.onPreferencesClose === 'function') {

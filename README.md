@@ -1,4 +1,4 @@
-# Silktide Consent Manager v2.0
+# Silktide Consent Manager v2.1
 
 A free, lightweight and customizable consent manager for websites, designed to help you comply with GDPR and other privacy regulations.
 
@@ -108,6 +108,7 @@ Customize all text displayed to users:
 ```javascript
 text: {
   prompt: {
+    accessibleLabel: 'Cookie consent', // Read out by screen readers as the name of the banner
     description: '<p>We use cookies to enhance your experience.</p>',
     acceptAllButtonText: 'Accept all',
     acceptAllButtonAccessibleLabel: 'Accept all cookies',
@@ -156,6 +157,8 @@ backdrop: {
   show: true // Show a backdrop behind the consent prompt (default: false)
 }
 ```
+
+With a backdrop, the consent prompt is a modal dialog: the rest of the page is `inert` (it can't be clicked, focused or read by assistive technology) until the visitor makes a choice. Without one, the page behind the prompt can still be clicked and scrolled. The preferences modal is always a modal dialog.
 
 #### Other Options
 
