@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Silktide Consent Manager v2.0
+ * Silktide Consent Manager v2.1
  * https://silktide.com/consent-manager/
  * This class is typically not instantiated directly. Use the global
  * window.silktideConsentManager API below.

@@ -1,4 +1,4 @@
-# Silktide Consent Manager v2.0
+# Silktide Consent Manager v2.1
 
 A free, lightweight and customizable consent manager for websites, designed to help you comply with GDPR and other privacy regulations.
 
